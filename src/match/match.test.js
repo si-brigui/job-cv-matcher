@@ -1,0 +1,211 @@
+import { describe, it, expect } from "vitest";
+import { findSkillsInLine, extractSkills, requiredYears } from "./extract";
+import { jobRequirements, classifyLines } from "./requirements";
+import { matchJob, verdict } from "./match";
+import { keywordGaps } from "./keywords";
+import { suggestions } from "./suggest";
+import { validateRequest, buildMessages, LIMITS } from "./prompt";
+import { handle, rateLimited } from "../../netlify/functions/llm.mjs";
+import { SAMPLE_JOBS, SAMPLE_CV } from "../samples";
+
+describe("skill extraction", () => {
+  it("finds skills by name and alias in English and German", () => {
+    expect(findSkillsInLine("Experience with PyTorch and Hugging Face")).toEqual(
+      expect.arrayContaining(["pytorch", "transformers"])
+    );
+    expect(findSkillsInLine("Erfahrung mit maschinellem Lernen und Spracherkennung")).toEqual(
+      expect.arrayContaining(["ml", "speech"])
+    );
+  });
+
+  it("respects word boundaries", () => {
+    expect(findSkillsInLine("We use JavaScript")).not.toContain("java");
+    expect(findSkillsInLine("Strong C++ skills")).toContain("cpp");
+    expect(findSkillsInLine("Strong C++ skills")).not.toContain("c");
+    expect(findSkillsInLine("Send us your CV")).not.toContain("c");
+    expect(findSkillsInLine("Frontend with React.js and Node.js")).toEqual(expect.arrayContaining(["react", "node"]));
+  });
+
+  it("only matches short single letter languages when written in capitals", () => {
+    expect(findSkillsInLine("Statistics in R and Python")).toContain("r");
+    expect(findSkillsInLine("a r b")).not.toContain("r");
+    expect(findSkillsInLine("Backend in Go")).toContain("go");
+    expect(findSkillsInLine("ready to go")).not.toContain("go");
+  });
+
+  it("keeps the line where a skill was found as evidence", () => {
+    const skills = extractSkills("Projects\n- Built a REST API in Python\n- Docker setup");
+    expect(skills.get("python")[0]).toBe("Built a REST API in Python");
+    expect(skills.has("docker")).toBe(true);
+  });
+
+  it("reads required years of experience", () => {
+    expect(requiredYears("You have 3+ years of professional experience").years).toBe(3);
+    expect(requiredYears("Mindestens 2 Jahre Berufserfahrung").years).toBe(2);
+    expect(requiredYears("No experience needed")).toBeNull();
+  });
+});
+
+describe("requirements", () => {
+  const ad = `Your tasks
+- Build models in Python
+Your profile
+- Solid SQL skills
+- Experience with PyTorch or TensorFlow
+Nice to have
+- Docker
+We offer
+- Free Java courses`;
+
+  it("uses section headers to classify lines", () => {
+    const kinds = Object.fromEntries(jobRequirements(ad).map((r) => [r.id, r.kind]));
+    expect(kinds.python).toBe("task");
+    expect(kinds.sql).toBe("must");
+    expect(kinds.docker).toBe("nice");
+  });
+
+  it("ignores the benefits section", () => {
+    expect(jobRequirements(ad).some((r) => r.ids.includes("java"))).toBe(false);
+  });
+
+  it("groups alternatives joined by or", () => {
+    const group = jobRequirements(ad).find((r) => r.ids.includes("pytorch"));
+    expect(group.ids).toEqual(["pytorch", "tensorflow"]);
+  });
+
+  it("detects nice-to-have cues inside a clause", () => {
+    const kinds = Object.fromEntries(
+      jobRequirements("Your profile\n- Very good English, German is a plus").map((r) => [r.id, r.kind])
+    );
+    expect(kinds.english).toBe("must");
+    expect(kinds.german).toBe("nice");
+  });
+
+  it("understands German headers", () => {
+    const lines = classifyLines("Deine Aufgaben\n- Entwicklung mit React\nDein Profil\n- Sehr gute Python Kenntnisse\nWünschenswert\n- Docker");
+    expect(lines.map((l) => l.kind)).toEqual(["task", "must", "nice"]);
+  });
+
+  it("gives soft skills less weight", () => {
+    const reqs = jobRequirements("Your profile\n- Python\n- Teamwork");
+    const byId = Object.fromEntries(reqs.map((r) => [r.id, r.weight]));
+    expect(byId.teamwork).toBeLessThan(byId.python);
+  });
+});
+
+describe("matching", () => {
+  it("scores 100 when every requirement is in the CV", () => {
+    const r = matchJob("Your profile\n- Python\n- SQL", "Skills: Python, SQL");
+    expect(r.score).toBe(100);
+    expect(r.counts).toMatchObject({ match: 2, missing: 0 });
+  });
+
+  it("scores 0 when nothing matches", () => {
+    expect(matchJob("Your profile\n- Python", "I like cooking").score).toBe(0);
+  });
+
+  it("gives partial credit for related skills", () => {
+    const r = matchJob("Your profile\n- TypeScript", "Skills: JavaScript");
+    expect(r.items[0].status).toBe("related");
+    expect(r.items[0].via.id).toBe("javascript");
+    expect(r.score).toBe(50);
+  });
+
+  it("weights must-haves higher than nice-to-haves", () => {
+    const job = "Your profile\n- Python\nNice to have\n- Docker";
+    expect(matchJob(job, "Python").score).toBeGreaterThan(matchJob(job, "Docker").score);
+  });
+
+  it("matches an alternative group with either skill", () => {
+    const r = matchJob("Your profile\n- PyTorch or TensorFlow", "Deep learning with TensorFlow");
+    expect(r.items[0].status).toBe("match");
+    expect(r.items[0].matched.id).toBe("tensorflow");
+  });
+
+  it("lists CV skills the ad does not ask for", () => {
+    const r = matchJob("Your profile\n- Python", "Python, Rust and Docker");
+    expect(r.extras.map((s) => s.id)).toEqual(expect.arrayContaining(["rust", "docker"]));
+  });
+
+  it("works on the sample job ads", () => {
+    for (const job of SAMPLE_JOBS) {
+      const r = matchJob(job.text, SAMPLE_CV.text);
+      expect(r.items.length).toBeGreaterThan(8);
+      expect(r.score).toBeGreaterThan(40);
+      expect(r.score).toBeLessThan(100);
+    }
+  });
+
+  it("names the verdict", () => {
+    expect(verdict(80).tone).toBe("good");
+    expect(verdict(10).tone).toBe("bad");
+  });
+});
+
+describe("keywords and suggestions", () => {
+  it("finds repeated job words that the CV does not use", () => {
+    const gaps = keywordGaps("stakeholder workshops with stakeholder groups and stakeholder reviews", "Python");
+    expect(gaps[0]).toMatchObject({ term: "stakeholder", inCv: false });
+  });
+
+  it("puts missing must-haves first", () => {
+    const r = matchJob("Your profile\n- Kubernetes\nNice to have\n- Docker", "Python");
+    const s = suggestions(r);
+    expect(s[0].priority).toBe("high");
+    expect(s[0].text).toContain("Kubernetes");
+  });
+});
+
+describe("LLM request", () => {
+  const job = "Working student machine learning, Python and PyTorch required, team of six people.";
+  const cv = "Student with Python projects, a particle filter and a path planner in JavaScript.";
+
+  it("validates inputs and limits", () => {
+    expect(validateRequest({ job, cv })).toBeNull();
+    expect(validateRequest({ job: "short", cv })).toMatch(/job/);
+    expect(validateRequest({ job, cv: "x".repeat(LIMITS.cv + 1) })).toMatch(/too long/);
+    expect(validateRequest(null)).toBeTruthy();
+  });
+
+  it("tells the model not to invent experience", () => {
+    const [system, user] = buildMessages(job, cv);
+    expect(system.content).toMatch(/Never invent/);
+    expect(user.content).toContain(job);
+    expect(user.content).toContain(cv);
+  });
+
+  it("reports whether a key is configured", async () => {
+    const off = await handle(new Request("http://x/", { method: "GET" }), { env: {} });
+    expect(await off.json()).toEqual({ enabled: false });
+    const on = await handle(new Request("http://x/", { method: "GET" }), { env: { GROQ_API_KEY: "k" } });
+    expect(await on.json()).toEqual({ enabled: true });
+  });
+
+  it("calls the API with a capped answer length", async () => {
+    let sent;
+    const fetchImpl = async (url, init) => {
+      sent = JSON.parse(init.body);
+      return new Response(JSON.stringify({ model: "m", choices: [{ message: { content: "- Built X" } }] }));
+    };
+    const req = new Request("http://x/", { method: "POST", body: JSON.stringify({ job, cv }) });
+    const res = await handle(req, { env: { GROQ_API_KEY: "k" }, fetchImpl, ip: "test-1" });
+    expect(await res.json()).toEqual({ answer: "- Built X", model: "m" });
+    expect(sent.max_tokens).toBeLessThanOrEqual(400);
+  });
+
+  it("rejects bad requests without calling the API", async () => {
+    const fetchImpl = () => {
+      throw new Error("should not be called");
+    };
+    const req = new Request("http://x/", { method: "POST", body: JSON.stringify({ job: "", cv }) });
+    const res = await handle(req, { env: { GROQ_API_KEY: "k" }, fetchImpl, ip: "test-2" });
+    expect(res.status).toBe(400);
+  });
+
+  it("rate limits per IP", () => {
+    const now = 1_000_000;
+    for (let i = 0; i < 20; i++) expect(rateLimited("ip-rl", now + i)).toBe(false);
+    expect(rateLimited("ip-rl", now + 21)).toBe(true);
+    expect(rateLimited("ip-rl", now + 60 * 60 * 1000 + 30)).toBe(false);
+  });
+});

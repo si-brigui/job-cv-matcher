@@ -1,0 +1,68 @@
+# Job ↔ CV Matcher
+
+Compare a job ad with a CV and see, line by line, which requirements the CV covers.
+Every result is explainable: for each skill you see the line in the ad that asks for it and the line in the CV that proves it.
+The matching runs entirely in the browser. An LLM is optional and only used to suggest tailored CV bullet points.
+
+![English job ad compared with the sample CV](docs/match-en.jpg)
+
+## What it does
+
+- **Skill extraction** from free text in English and German, based on a taxonomy of about 80 skills with aliases
+  (for example "maschinelles Lernen" → Machine Learning, "k8s" → Kubernetes) and word-boundary rules
+  so that "JavaScript" is not read as Java and "C++" is not read as C.
+- **Requirement classification** using section headers ("Your profile", "Dein Profil", "Nice to have", "Wünschenswert", …)
+  and cues inside a line ("German is a plus"). The benefits section is ignored.
+- **Alternatives** like "PyTorch or TensorFlow" are treated as one requirement that either skill satisfies.
+- **Weighted score**: must-haves count 3×, daily tasks 2×, nice-to-haves 1×. Soft skills count half.
+  A related skill (JavaScript for TypeScript, SQL for ETL) gives half credit.
+- **Suggestions** ordered by priority: missing must-haves first, then related skills to make visible,
+  repeated words from the ad that the CV never uses, and required years of experience.
+- **PDF upload** for the CV (text is extracted in the browser with pdf.js).
+- **Optional LLM rewrite**: a serverless function sends the ad and the CV to a model and asks for three tailored bullet points.
+  The system prompt forbids inventing experience. Inputs are size-limited, answers are capped at 400 tokens,
+  and each IP can make 20 requests per hour.
+
+![German job ad](docs/match-de.jpg)
+
+## Run locally
+
+```bash
+npm install
+npm run dev
+npm test
+```
+
+## Optional LLM
+
+The app works without any key. To enable the rewrite button on Netlify, set these environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `GROQ_API_KEY` | API key from a free Groq account |
+| `GROQ_MODEL` | optional, defaults to `llama-3.1-8b-instant` |
+
+The key stays on the server. The browser only talks to `/.netlify/functions/llm`.
+
+## Project structure
+
+```
+src/match/skills.js        skill taxonomy with aliases and related skills
+src/match/extract.js       skill detection, evidence lines, years of experience
+src/match/requirements.js  sections, nice-to-have cues, alternatives, weights
+src/match/match.js         matching, score, verdict
+src/match/keywords.js      repeated words in the ad that the CV does not use
+src/match/suggest.js       prioritised suggestions
+src/match/prompt.js        LLM prompt and request validation
+netlify/functions/llm.mjs  serverless function with rate limit
+src/samples/               fictional job ads and a fictional CV
+```
+
+## Limits
+
+This is keyword and rule based matching, not a hiring decision. It does not understand how deep someone's experience is,
+and a skill that is described without its name will be missed. Use it to find gaps and wording problems, not to rank people.
+
+## License
+
+MIT
