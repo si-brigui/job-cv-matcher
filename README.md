@@ -1,5 +1,7 @@
 # Job ↔ CV Matcher
 
+**Live demo:** [cvjobmatcher.netlify.app](https://cvjobmatcher.netlify.app/)
+
 Compare a job ad with a CV and see, line by line, which requirements the CV covers.
 Every result is explainable: for each skill you see the line in the ad that asks for it and the line in the CV that proves it.
 The matching runs entirely in the browser. An LLM is optional and only used to suggest tailored CV bullet points.
