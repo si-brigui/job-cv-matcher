@@ -39,8 +39,15 @@ The app works without any key. To enable the rewrite button on Netlify, set thes
 
 | Variable | Value |
 | --- | --- |
-| `GROQ_API_KEY` | API key from a free Groq account |
-| `GROQ_MODEL` | optional, defaults to `llama-3.1-8b-instant` |
+| `LLM_API_KEY` | API key of any OpenAI-compatible provider |
+| `LLM_BASE_URL` | optional, defaults to `https://openrouter.ai/api/v1` |
+| `LLM_MODEL` | optional, defaults to `meta-llama/llama-3.1-8b-instruct` |
+| `LLM_MONTHLY_LIMIT` | optional, LLM requests per calendar month for the whole site, default `3000` |
+
+`GROQ_API_KEY` (and `GROQ_MODEL`) still work as a shortcut for Groq.
+
+- Each visitor can make 20 requests per hour, and the whole site at most `LLM_MONTHLY_LIMIT` per calendar month. The monthly counter is stored in Netlify Blobs, so it survives restarts. When it is reached, the app falls back to search-only until the 1st.
+- Use prepaid credits without auto top-up (for example on OpenRouter) and a per-key spending limit. Then the provider refuses requests when the money is used up instead of billing more.
 
 The key stays on the server. The browser only talks to `/.netlify/functions/llm`.
 
