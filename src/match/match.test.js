@@ -226,7 +226,7 @@ describe("LLM budget and provider", () => {
     expect(providerConfig({ LLM_API_KEY: "a" })).toEqual({
       key: "a",
       url: "https://openrouter.ai/api/v1",
-      model: "meta-llama/llama-3.1-8b-instruct",
+      model: "meta-llama/llama-3.3-70b-instruct",
     });
     expect(providerConfig({ LLM_API_KEY: "a", LLM_BASE_URL: "https://api.example.com/v1/", LLM_MODEL: "x" }).url).toBe(
       "https://api.example.com/v1"
