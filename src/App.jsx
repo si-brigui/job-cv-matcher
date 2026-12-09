@@ -82,6 +82,7 @@ function RequirementRow({ item }) {
 
 export default function App() {
   const [jobId, setJobId] = useState(SAMPLE_JOBS[0].id);
+  const [lastSample, setLastSample] = useState(SAMPLE_JOBS[0].id);
   const [job, setJob] = useState(SAMPLE_JOBS[0].text);
   const [cv, setCv] = useState(SAMPLE_CV.text);
   const [cvName, setCvName] = useState(SAMPLE_CV.title);
@@ -108,10 +109,17 @@ export default function App() {
     .filter((g) => g.items.length > 0);
 
   const pickJob = (id) => {
+    if (id === jobId) return;
     setJobId(id);
     const sample = SAMPLE_JOBS.find((j) => j.id === id);
-    if (sample) setJob(sample.text);
-    if (id === "own") setJob("");
+    if (sample) {
+      setJob(sample.text);
+      setLastSample(id);
+    }
+    if (id === "own") {
+      setJob("");
+      requestAnimationFrame(() => document.getElementById("job")?.focus());
+    }
     setRewrite(null);
   };
 
@@ -165,15 +173,42 @@ export default function App() {
             <span className="clip" aria-hidden="true" />
             <div className="sheet__head">
               <label htmlFor="job">Job ad</label>
-              <select value={jobId} onChange={(e) => pickJob(e.target.value)} aria-label="Choose a sample job ad">
-                {SAMPLE_JOBS.map((j) => (
-                  <option key={j.id} value={j.id}>
-                    {j.title}
-                  </option>
-                ))}
-                <option value="own">My own job ad</option>
-              </select>
+              <div className="switch" role="radiogroup" aria-label="Job ad source">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={jobId === "own"}
+                  className={jobId === "own" ? "is-on" : ""}
+                  onClick={() => pickJob("own")}
+                >
+                  My own ad
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={jobId !== "own"}
+                  className={jobId !== "own" ? "is-on" : ""}
+                  onClick={() => pickJob(lastSample)}
+                >
+                  Try an example
+                </button>
+              </div>
             </div>
+            {jobId !== "own" && (
+              <div className="examples">
+                {SAMPLE_JOBS.map((j) => (
+                  <button
+                    key={j.id}
+                    type="button"
+                    className={`example ${jobId === j.id ? "is-on" : ""}`}
+                    aria-pressed={jobId === j.id}
+                    onClick={() => pickJob(j.id)}
+                  >
+                    {j.title}
+                  </button>
+                ))}
+              </div>
+            )}
             <textarea
               id="job"
               value={job}
@@ -181,7 +216,7 @@ export default function App() {
                 setJob(e.target.value);
                 setJobId("own");
               }}
-              placeholder="Paste the full job ad here, including the requirements section."
+              placeholder="Paste the full job ad here, including the tasks and the requirements."
               spellCheck="false"
             />
           </div>
@@ -233,7 +268,7 @@ export default function App() {
 
       {empty ? (
         <section className="band">
-          <p className="wrap empty">No skills found in the job ad yet. Paste an ad with a requirements or profile section.</p>
+          <p className="wrap empty">Paste a job ad above to see how well your CV fits it.</p>
         </section>
       ) : (
         <>

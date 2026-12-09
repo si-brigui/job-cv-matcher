@@ -1,7 +1,7 @@
 export const SAMPLE_JOBS = [
   {
     id: "ml-student",
-    title: "Working Student Machine Learning (EN)",
+    title: "ML working student (EN)",
     text: `Working Student – Machine Learning (m/f/d)
 Nordlicht Analytics GmbH, Berlin (fictional company)
 
@@ -29,7 +29,7 @@ What we offer
   },
   {
     id: "ki-werkstudent",
-    title: "Werkstudent KI & Software (DE)",
+    title: "KI Werkstudent (DE)",
     text: `Werkstudent (m/w/d) KI-Anwendungen und Softwareentwicklung
 Brückenwerk Software AG, Braunschweig (fiktives Unternehmen)
 
