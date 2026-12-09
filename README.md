@@ -35,6 +35,19 @@ The interface is available in English and German.
 
 ## Screenshots
 
+What happens when you press the LLM buttons:
+
+![Bullet points: before, while writing, result](docs/11-bullets-flow.jpg)
+
+![Cover letter: before, while writing, ready](docs/12-letter-flow.jpg)
+
+<details>
+<summary>Full page with results, bullet points and cover letter</summary>
+
+![Full page](docs/00-full-page.jpg)
+
+</details>
+
 | Requirements with evidence | Prioritised suggestions |
 | --- | --- |
 | ![Requirements with the ad line and the CV line](docs/03-requirements.jpg) | ![Suggestions](docs/04-suggestions.jpg) |
