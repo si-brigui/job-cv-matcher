@@ -4,7 +4,7 @@ import { jobRequirements, classifyLines } from "./requirements";
 import { matchJob, verdict } from "./match";
 import { keywordGaps } from "./keywords";
 import { suggestions } from "./suggest";
-import { validateRequest, buildMessages, parseAnswer, cleanLetter, countPlaceholders, LIMITS } from "./prompt";
+import { validateRequest, buildMessages, parseAnswer, parseLetter, countPlaceholders, LIMITS } from "./prompt";
 import { handle, rateLimited, providerConfig, monthlyLimit, memoryUsage, reserveMonthly } from "../../netlify/functions/llm.mjs";
 import { SAMPLE_JOBS, SAMPLE_CV } from "../samples";
 
@@ -180,14 +180,26 @@ describe("LLM request", () => {
     const [system] = buildMessages(job, cv, [], "letter");
     expect(system.content).toMatch(/cover letter/);
     expect(system.content).toMatch(/Never invent/);
-    expect(system.content).toMatch(/square brackets/);
+    expect(system.content).toMatch(/Never use these phrases/);
   });
 
-  it("cleans the letter and counts placeholders", () => {
-    const raw = "```\nDear [Contact person],\n\n\n\nI am **very** keen.\nStart: [Start date]\n```";
-    const letter = cleanLetter(raw);
-    expect(letter).toBe("Dear [Contact person],\n\nI am very keen.\nStart: [Start date]");
-    expect(countPlaceholders(letter)).toBe(2);
+  it("parses the letter and keeps only contact data found in the sources", () => {
+    const cvText = "Jana Beispiel, jana@example.com, Python projects and a weather dashboard";
+    const jobText = "Werkstudent KI bei Brückenwerk Software AG, Braunschweig. Python required.";
+    const raw = JSON.stringify({
+      sender: { name: "Jana Beispiel", email: "jana@example.com", phone: "+49 170 000" },
+      recipient: { contact: "Frau Müller", company: "Brückenwerk Software AG" },
+      subject: "Bewerbung als Werkstudentin KI",
+      greeting: "Sehr geehrte Damen und Herren,",
+      paragraphs: ["Eins.", "Zwei.", "Ab [start date]."],
+      closing: "Mit freundlichen Grüßen",
+    });
+    const l = parseLetter(raw, cvText, jobText);
+    expect(l.sender).toMatchObject({ name: "Jana Beispiel", email: "jana@example.com", phone: "" });
+    expect(l.recipient).toMatchObject({ contact: "", company: "Brückenwerk Software AG" });
+    expect(l.paragraphs).toHaveLength(3);
+    expect(countPlaceholders(l.paragraphs.join("\n"))).toBe(1);
+    expect(parseLetter("Dear team,\n\nPlain text.", cvText, jobText).paragraphs).toHaveLength(2);
   });
 
   it("passes the missing skills to the model", () => {

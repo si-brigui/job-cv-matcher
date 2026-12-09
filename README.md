@@ -25,8 +25,9 @@ The interface is available in English and German.
 - **Optional LLM rewrite**: a serverless function sends the ad, the CV and the list of missing skills to a model
   and asks for three tailored bullet points as JSON. Each bullet carries the CV line it is based on,
   and the server drops any bullet whose source is not found in the CV. The biggest gap may only be picked from the missing skills.
-- **Optional cover letter** from a 50% match upwards: three short paragraphs in the language of the ad, built only from CV facts.
-  Anything the model cannot know stays in [brackets]. The letter can be edited, copied and downloaded as TXT or PDF.
+- **Optional cover letter** from a 50% match upwards: three short paragraphs in the language of the ad, built only from CV facts,
+  with a list of banned filler phrases. Contact data is kept only if it appears in the CV or the ad.
+  The letter opens in an editor with a live preview (header, date, recipient, subject) and downloads as a formatted PDF or as TXT.
 - **English and German interface**, including the suggestions. The choice is remembered in the browser.
 - Inputs are size-limited, answers are capped at 600 tokens (900 for letters), and each IP can make 20 requests per hour.
 
@@ -68,7 +69,7 @@ src/match/match.js         matching, score, verdict
 src/match/keywords.js      repeated words in the ad that the CV does not use
 src/match/suggest.js       prioritised suggestions in English and German
 src/match/prompt.js        LLM prompts, request validation, answer parsing
-src/match/letter.js        cover letter download as TXT and PDF
+src/match/letter.js        cover letter layout, TXT and PDF export
 src/i18n.js                interface texts in English and German
 netlify/functions/llm.mjs  serverless function with rate limit
 src/samples/               fictional job ads and a fictional CV

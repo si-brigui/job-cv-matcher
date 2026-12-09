@@ -21,13 +21,19 @@ function cleanList(list) {
 }
 
 export const LETTER_PROMPT = [
-  "You write a cover letter for a candidate applying to one job ad.",
-  "Use only facts that appear in the CV. Never invent experience, tools, numbers, grades or employers.",
+  "You write the cover letter of a candidate applying to one job ad.",
+  "Use only facts that appear in the CV. Never invent experience, tools, numbers, grades, motives or employers.",
   "Never claim a skill from the list of missing skills.",
-  "Write in the language of the job ad, in a friendly and professional tone, at most 250 words.",
-  "Structure: a greeting line, then three short paragraphs: why this role and company, two or three concrete facts from the CV that fit the tasks of the ad, and availability with a closing line, then a sign-off.",
-  "Use the company name if the ad gives it. For anything you cannot know from the ad or the CV, such as the contact person, the start date or the hours per week, write a short placeholder in square brackets, for example [Contact person].",
-  "Plain text only, no markdown, no subject line.",
+  "Write in the language of the job ad. Sound like a capable student writing to a real person: direct, specific and calm.",
+  "Never use these phrases or close variants: excited, passion, passionate, thrilled, I am confident, resonates, aligns with, I believe, dynamic, cutting-edge, leverage.",
+  "Body: three paragraphs, 170 to 230 words in total.",
+  "Paragraph one names the role and the company and says in one or two sentences why this candidate fits, using a fact from the CV.",
+  "Paragraph two links two or three tasks or requirements of the ad to concrete facts from the CV, with project names, tools and results the CV states.",
+  "Paragraph three gives availability and invites a conversation. If the start date or hours are unknown, write [start date] or [hours per week].",
+  "Copy the candidate's name, email, phone, city and LinkedIn from the CV only if they appear there, otherwise leave them empty.",
+  "Copy the company name and address from the ad if they appear there, otherwise leave them empty. The contact person is usually unknown: then leave it empty and use the formal greeting for an unknown reader in that language.",
+  "The subject names the position, for example 'Application as Working Student Machine Learning' or 'Bewerbung als Werkstudent KI'.",
+  'Answer with JSON only, in this shape: {"sender":{"name":"","title":"","email":"","phone":"","city":"","linkedin":""},"recipient":{"contact":"","company":"","address":""},"subject":"","greeting":"","paragraphs":["","",""],"closing":""}',
 ].join(" ");
 
 export function validateRequest(body) {
@@ -79,13 +85,51 @@ export function parseAnswer(raw, cv) {
   return { bullets, gap };
 }
 
-export function cleanLetter(raw) {
-  return raw
-    .replace(/^```[a-z]*\s*/i, "")
-    .replace(/```\s*$/, "")
-    .replace(/\*\*/g, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+const str = (v, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+function inCv(value, cv) {
+  if (!value) return "";
+  const plain = (x) => x.toLowerCase().replace(/[^a-z0-9@.]+/g, "");
+  return plain(cv).includes(plain(value)) ? value : "";
+}
+
+export function parseLetter(raw, cv, job) {
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  let data = null;
+  if (start >= 0 && end > start) {
+    try {
+      data = JSON.parse(raw.slice(start, end + 1));
+    } catch {
+      data = null;
+    }
+  }
+  if (!data || !Array.isArray(data.paragraphs)) {
+    const text = raw.replace(/```[a-z]*/gi, "").replace(/\*\*/g, "").trim();
+    return { sender: {}, recipient: {}, subject: "", greeting: "", paragraphs: text.split(/\n\s*\n/), closing: "" };
+  }
+  const s = data.sender ?? {};
+  const r = data.recipient ?? {};
+  const name = str(s.name, 80);
+  return {
+    sender: {
+      name: inCv(name, cv) ? name : "",
+      title: str(s.title, 80),
+      email: inCv(str(s.email, 120), cv),
+      phone: inCv(str(s.phone, 40), cv),
+      city: inCv(str(s.city, 60), cv),
+      linkedin: inCv(str(s.linkedin, 120), cv),
+    },
+    recipient: {
+      contact: inCv(str(r.contact, 80), job),
+      company: inCv(str(r.company, 120), job),
+      address: inCv(str(r.address, 200), job),
+    },
+    subject: str(data.subject, 160),
+    greeting: str(data.greeting, 120),
+    paragraphs: data.paragraphs.map((p) => str(p, 1500)).filter(Boolean).slice(0, 4),
+    closing: str(data.closing, 80),
+  };
 }
 
 export function countPlaceholders(text) {

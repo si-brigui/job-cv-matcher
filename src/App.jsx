@@ -3,7 +3,7 @@ import { matchJob, verdict } from "./match/match";
 import { suggestions } from "./match/suggest";
 import { llmAvailable, rewriteWithLlm, writeLetter } from "./match/llm";
 import { LIMITS, countPlaceholders } from "./match/prompt";
-import { downloadPdf, downloadTxt } from "./match/letter";
+import { contactLines, downloadPdf, downloadTxt, recipientLines, toDraft } from "./match/letter";
 import { SAMPLE_JOBS, SAMPLE_CV } from "./samples";
 import { STRINGS, initialLang, saveLang } from "./i18n";
 import "./App.css";
@@ -120,28 +120,108 @@ function Rewrite({ data, t }) {
   );
 }
 
-function Letter({ data, onChange, t }) {
-  const left = countPlaceholders(data.letter);
+function Field({ label, value, onChange, multiline = false, rows = 3, wide = false }) {
   return (
-    <div className="letter">
-      <textarea
-        className="letter__text"
-        value={data.letter}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={t.letterTitle}
-        spellCheck="true"
-      />
-      {left > 0 && <p className="letter__left">{t.placeholdersLeft(left)}</p>}
-      <div className="letter__actions">
-        <CopyButton text={data.letter} t={t} />
-        <button type="button" className="copy" onClick={() => downloadTxt(data.letter)}>
-          {t.downloadTxt}
-        </button>
-        <button type="button" className="copy" onClick={() => downloadPdf(data.letter)}>
-          {t.downloadPdf}
-        </button>
+    <label className={`field ${wide ? "field--wide" : ""}`}>
+      <span>{label}</span>
+      {multiline ? (
+        <textarea value={value} rows={rows} onChange={(e) => onChange(e.target.value)} />
+      ) : (
+        <input value={value} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </label>
+  );
+}
+
+function LetterEditor({ draft, setDraft, model, t }) {
+  const f = t.fields;
+  const setSender = (key) => (v) => setDraft({ ...draft, sender: { ...draft.sender, [key]: v } });
+  const setRecipient = (key) => (v) => setDraft({ ...draft, recipient: { ...draft.recipient, [key]: v } });
+  const set = (key) => (v) => setDraft({ ...draft, [key]: v });
+  const left = countPlaceholders([draft.body, draft.subject, draft.greeting].join("\n"));
+  const paragraphs = draft.body.split(/\n\s*\n/).filter((p) => p.trim());
+  const recipient = recipientLines(draft.recipient);
+
+  return (
+    <section className="lettersec" id="letter">
+      <div className="wrap">
+        <h3>{t.letterSection}</h3>
+        <p className="lettersec__hint">{t.letterHint}</p>
+        <div className="lettersec__grid">
+          <div className="form">
+            <fieldset>
+              <legend>{t.you}</legend>
+              <Field label={f.name} value={draft.sender.name} onChange={setSender("name")} />
+              <Field label={f.title} value={draft.sender.title} onChange={setSender("title")} />
+              <Field label={f.email} value={draft.sender.email} onChange={setSender("email")} />
+              <Field label={f.phone} value={draft.sender.phone} onChange={setSender("phone")} />
+              <Field label={f.city} value={draft.sender.city} onChange={setSender("city")} />
+              <Field label={f.linkedin} value={draft.sender.linkedin} onChange={setSender("linkedin")} />
+            </fieldset>
+            <fieldset>
+              <legend>{t.recipient}</legend>
+              <Field label={f.contact} value={draft.recipient.contact} onChange={setRecipient("contact")} />
+              <Field label={f.company} value={draft.recipient.company} onChange={setRecipient("company")} />
+              <Field label={f.address} value={draft.recipient.address} onChange={setRecipient("address")} multiline rows={2} wide />
+            </fieldset>
+            <fieldset>
+              <legend>{t.content}</legend>
+              <Field label={f.date} value={draft.date} onChange={set("date")} />
+              <Field label={f.greeting} value={draft.greeting} onChange={set("greeting")} />
+              <Field label={f.subject} value={draft.subject} onChange={set("subject")} wide />
+              <Field label={f.body} value={draft.body} onChange={set("body")} multiline rows={14} wide />
+              <Field label={f.closing} value={draft.closing} onChange={set("closing")} />
+            </fieldset>
+          </div>
+
+          <div className="preview">
+            <article className="paper" aria-label={t.letterSection}>
+              <header className="paper__band">
+                <div>
+                  <p className="paper__name">{draft.sender.name || t.yourName}</p>
+                  {draft.sender.title && <p className="paper__title">{draft.sender.title}</p>}
+                </div>
+                <ul className="paper__contact">
+                  {contactLines(draft.sender).map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
+              </header>
+              <div className="paper__body">
+                <p className="paper__date">{draft.date}</p>
+                {recipient.length > 0 && (
+                  <p className="paper__to">
+                    {recipient.map((l, i) => (
+                      <span key={i}>{l}</span>
+                    ))}
+                  </p>
+                )}
+                {draft.subject && <p className="paper__subject">{draft.subject}</p>}
+                {draft.greeting && <p>{draft.greeting}</p>}
+                {paragraphs.map((p, i) => (
+                  <p key={i}>{p}</p>
+                ))}
+                <p className="paper__sign">
+                  {draft.closing}
+                  <br />
+                  {draft.sender.name || t.yourName}
+                </p>
+              </div>
+            </article>
+            {left > 0 && <p className="letter__left">{t.placeholdersLeft(left)}</p>}
+            <div className="letter__actions">
+              <button type="button" className="primary" onClick={() => downloadPdf(draft)}>
+                {t.downloadPdf}
+              </button>
+              <button type="button" className="ghost" onClick={() => downloadTxt(draft)}>
+                {t.downloadTxt}
+              </button>
+            </div>
+            <p className="muted small">{t.writtenBy(model)}</p>
+          </div>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -264,7 +344,9 @@ export default function App() {
   const runLetter = async () => {
     setLettering(true);
     try {
-      setLetter({ ok: true, ...(await writeLetter(job.slice(0, LIMITS.job), cv.slice(0, LIMITS.cv), missing)) });
+      const data = await writeLetter(job.slice(0, LIMITS.job), cv.slice(0, LIMITS.cv), missing);
+      setLetter({ ok: true, model: data.model, draft: toDraft(data.letter, lang) });
+      requestAnimationFrame(() => document.getElementById("letter")?.scrollIntoView({ behavior: "smooth" }));
     } catch (e) {
       setLetter({ ok: false, error: e.message });
     } finally {
@@ -532,14 +614,9 @@ export default function App() {
                         </button>
                         {letter && !letter.ok && <p className="error">{letter.error}</p>}
                         {letter?.ok && (
-                          <>
-                            <Letter
-                              data={letter}
-                              onChange={(text) => setLetter({ ...letter, letter: text })}
-                              t={t}
-                            />
-                            <p className="small">{t.writtenBy(letter.model)}</p>
-                          </>
+                          <p className="small letter__ready">
+                            <a href="#letter">{t.letterReady}</a>
+                          </p>
                         )}
                       </>
                     )}
@@ -548,6 +625,15 @@ export default function App() {
               </div>
             </div>
           </section>
+
+          {letter?.ok && (
+            <LetterEditor
+              draft={letter.draft}
+              setDraft={(draft) => setLetter({ ...letter, draft })}
+              model={letter.model}
+              t={t}
+            />
+          )}
         </>
       )}
 

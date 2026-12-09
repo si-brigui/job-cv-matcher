@@ -1,4 +1,4 @@
-import { validateRequest, buildMessages, parseAnswer, cleanLetter } from "../../src/match/prompt.js";
+import { validateRequest, buildMessages, parseAnswer, parseLetter } from "../../src/match/prompt.js";
 
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_PER_WINDOW = 20;
@@ -136,7 +136,7 @@ export async function handle(req, { env = process.env, fetchImpl = fetch, ip = "
   const answer = data?.choices?.[0]?.message?.content?.trim();
   if (!answer) return json(502, { error: "The LLM returned an empty answer." });
   const model = data.model ?? provider.model;
-  if (body.kind === "letter") return json(200, { letter: cleanLetter(answer), model });
+  if (body.kind === "letter") return json(200, { letter: parseLetter(answer, body.cv, body.job), model });
   const parsed = parseAnswer(answer, body.cv);
   if (parsed) return json(200, { ...parsed, model });
   return json(200, { answer, model });
