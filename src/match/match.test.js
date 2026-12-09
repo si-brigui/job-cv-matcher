@@ -7,6 +7,7 @@ import { suggestions } from "./suggest";
 import { validateRequest, buildMessages, parseAnswer, parseLetter, countPlaceholders, LIMITS } from "./prompt";
 import { handle, rateLimited, providerConfig, monthlyLimit, memoryUsage, reserveMonthly } from "../../netlify/functions/llm.mjs";
 import { SAMPLE_JOBS, SAMPLE_CV } from "../samples";
+import { adLanguage, letterDate } from "./letter";
 
 describe("skill extraction", () => {
   it("finds skills by name and alias in English and German", () => {
@@ -339,5 +340,18 @@ describe("languages", () => {
   it("writes suggestions in German", () => {
     const r = matchJob("Your profile\n- Kubernetes", "Python");
     expect(suggestions(r, 6, "de")[0].text).toMatch(/wird vorausgesetzt/);
+  });
+});
+
+describe("letter language", () => {
+  it("detects the language of the job ad", () => {
+    expect(adLanguage(SAMPLE_JOBS.find((j) => j.id === "ki-werkstudent").text)).toBe("de");
+    expect(adLanguage(SAMPLE_JOBS.find((j) => j.id === "ml-student").text)).toBe("en");
+  });
+
+  it("formats the date for that language", () => {
+    const day = new Date("2026-12-09T12:00:00Z");
+    expect(letterDate("de", day)).toBe("9. Dezember 2026");
+    expect(letterDate("en", day)).toBe("9 December 2026");
   });
 });

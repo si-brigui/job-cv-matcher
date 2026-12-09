@@ -3,6 +3,18 @@ export function letterDate(lang, now = new Date()) {
   return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" }).format(now);
 }
 
+const GERMAN_WORDS = ["und", "der", "die", "das", "mit", "für", "wir", "du", "sie", "deine", "ihre", "eine", "von", "bei", "sehr"];
+const ENGLISH_WORDS = ["and", "the", "with", "for", "we", "you", "your", "our", "of", "at", "in", "to", "a"];
+
+export function adLanguage(text, fallback = "en") {
+  const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const count = (list) => words.filter((w) => list.includes(w)).length;
+  const de = count(GERMAN_WORDS);
+  const en = count(ENGLISH_WORDS);
+  if (de === en) return fallback;
+  return de > en ? "de" : "en";
+}
+
 export function toDraft(letter, lang) {
   return {
     sender: { name: "", title: "", email: "", phone: "", city: "", linkedin: "", ...letter.sender },

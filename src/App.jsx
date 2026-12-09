@@ -3,7 +3,7 @@ import { matchJob, verdict } from "./match/match";
 import { suggestions } from "./match/suggest";
 import { llmAvailable, rewriteWithLlm, writeLetter } from "./match/llm";
 import { LIMITS, countPlaceholders } from "./match/prompt";
-import { contactLines, downloadPdf, downloadTxt, recipientLines, toDraft } from "./match/letter";
+import { adLanguage, contactLines, downloadPdf, downloadTxt, recipientLines, toDraft } from "./match/letter";
 import { SAMPLE_JOBS, SAMPLE_CV } from "./samples";
 import { STRINGS, initialLang, saveLang } from "./i18n";
 import "./App.css";
@@ -345,7 +345,7 @@ export default function App() {
     setLettering(true);
     try {
       const data = await writeLetter(job.slice(0, LIMITS.job), cv.slice(0, LIMITS.cv), missing);
-      setLetter({ ok: true, model: data.model, draft: toDraft(data.letter, lang) });
+      setLetter({ ok: true, model: data.model, draft: toDraft(data.letter, adLanguage(job, lang)) });
       requestAnimationFrame(() => document.getElementById("letter")?.scrollIntoView({ behavior: "smooth" }));
     } catch (e) {
       setLetter({ ok: false, error: e.message });
