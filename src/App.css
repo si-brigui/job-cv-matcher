@@ -58,6 +58,31 @@ h3 {
   color: rgba(255, 255, 255, 0.86);
 }
 
+.hero__side {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lang {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+}
+
+.lang button {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  padding: 5px 12px;
+}
+
+.lang button.is-on {
+  background: #fff;
+  color: var(--mocha);
+}
+
 .hero__link {
   font-weight: 700;
   font-size: 15px;
@@ -702,6 +727,43 @@ button:disabled {
 .gap__action {
   margin: 4px 0 0;
   font-size: 15px;
+}
+
+.letter {
+  margin: 16px 0 12px;
+}
+
+.letter__text {
+  height: 360px;
+  background: #fff;
+  border: none;
+  border-radius: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  padding: 16px 18px;
+}
+
+.letter__left {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--sun);
+}
+
+.letter__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.note--dark .copy {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.note--dark .bullet .copy {
+  color: var(--mocha);
+  border-color: var(--line);
 }
 
 .rewrite pre {

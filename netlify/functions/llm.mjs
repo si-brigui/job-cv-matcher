@@ -1,9 +1,10 @@
-import { validateRequest, buildMessages, parseAnswer } from "../../src/match/prompt.js";
+import { validateRequest, buildMessages, parseAnswer, cleanLetter } from "../../src/match/prompt.js";
 
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_PER_WINDOW = 20;
 const DEFAULT_MONTHLY_LIMIT = 3000;
 const MAX_TOKENS = 600;
+const LETTER_TOKENS = 900;
 const hits = new Map();
 
 export function rateLimited(ip, now = Date.now()) {
@@ -118,9 +119,9 @@ export async function handle(req, { env = process.env, fetchImpl = fetch, ip = "
       headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
       body: JSON.stringify({
         model: provider.model,
-        messages: buildMessages(body.job, body.cv, body.missing),
-        temperature: 0.3,
-        max_tokens: MAX_TOKENS,
+        messages: buildMessages(body.job, body.cv, body.missing, body.kind),
+        temperature: body.kind === "letter" ? 0.5 : 0.3,
+        max_tokens: body.kind === "letter" ? LETTER_TOKENS : MAX_TOKENS,
       }),
     });
   } catch {
@@ -135,6 +136,7 @@ export async function handle(req, { env = process.env, fetchImpl = fetch, ip = "
   const answer = data?.choices?.[0]?.message?.content?.trim();
   if (!answer) return json(502, { error: "The LLM returned an empty answer." });
   const model = data.model ?? provider.model;
+  if (body.kind === "letter") return json(200, { letter: cleanLetter(answer), model });
   const parsed = parseAnswer(answer, body.cv);
   if (parsed) return json(200, { ...parsed, model });
   return json(200, { answer, model });

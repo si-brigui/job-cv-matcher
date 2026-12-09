@@ -4,7 +4,8 @@
 
 Compare a job ad with a CV and see, line by line, which requirements the CV covers.
 Every result is explainable: for each skill you see the line in the ad that asks for it and the line in the CV that proves it.
-The matching runs entirely in the browser. An LLM is optional and only used to suggest tailored CV bullet points.
+The matching runs entirely in the browser. An LLM is optional and only used for tailored CV bullet points and a cover letter draft.
+The interface is available in English and German.
 
 ![English job ad compared with the sample CV](docs/match-en.jpg)
 
@@ -21,9 +22,13 @@ The matching runs entirely in the browser. An LLM is optional and only used to s
 - **Suggestions** ordered by priority: missing must-haves first, then related skills to make visible,
   repeated words from the ad that the CV never uses, and required years of experience.
 - **PDF upload** for the CV (text is extracted in the browser with pdf.js).
-- **Optional LLM rewrite**: a serverless function sends the ad and the CV to a model and asks for three tailored bullet points.
-  The system prompt forbids inventing experience. Inputs are size-limited, answers are capped at 400 tokens,
-  and each IP can make 20 requests per hour.
+- **Optional LLM rewrite**: a serverless function sends the ad, the CV and the list of missing skills to a model
+  and asks for three tailored bullet points as JSON. Each bullet carries the CV line it is based on,
+  and the server drops any bullet whose source is not found in the CV. The biggest gap may only be picked from the missing skills.
+- **Optional cover letter** from a 50% match upwards: three short paragraphs in the language of the ad, built only from CV facts.
+  Anything the model cannot know stays in [brackets]. The letter can be edited, copied and downloaded as TXT or PDF.
+- **English and German interface**, including the suggestions. The choice is remembered in the browser.
+- Inputs are size-limited, answers are capped at 600 tokens (900 for letters), and each IP can make 20 requests per hour.
 
 ![German job ad](docs/match-de.jpg)
 
@@ -61,8 +66,10 @@ src/match/extract.js       skill detection, evidence lines, years of experience
 src/match/requirements.js  sections, nice-to-have cues, alternatives, weights
 src/match/match.js         matching, score, verdict
 src/match/keywords.js      repeated words in the ad that the CV does not use
-src/match/suggest.js       prioritised suggestions
-src/match/prompt.js        LLM prompt and request validation
+src/match/suggest.js       prioritised suggestions in English and German
+src/match/prompt.js        LLM prompts, request validation, answer parsing
+src/match/letter.js        cover letter download as TXT and PDF
+src/i18n.js                interface texts in English and German
 netlify/functions/llm.mjs  serverless function with rate limit
 src/samples/               fictional job ads and a fictional CV
 ```

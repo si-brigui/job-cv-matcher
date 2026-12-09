@@ -1,4 +1,5 @@
 export const LIMITS = { job: 4000, cv: 6000, missing: 20, skill: 60 };
+export const KINDS = ["bullets", "letter"];
 
 export const SYSTEM_PROMPT = [
   "You help a candidate tailor their CV to one job ad.",
@@ -19,6 +20,16 @@ function cleanList(list) {
     .map((s) => s.trim().slice(0, LIMITS.skill));
 }
 
+export const LETTER_PROMPT = [
+  "You write a cover letter for a candidate applying to one job ad.",
+  "Use only facts that appear in the CV. Never invent experience, tools, numbers, grades or employers.",
+  "Never claim a skill from the list of missing skills.",
+  "Write in the language of the job ad, in a friendly and professional tone, at most 250 words.",
+  "Structure: a greeting line, then three short paragraphs: why this role and company, two or three concrete facts from the CV that fit the tasks of the ad, and availability with a closing line, then a sign-off.",
+  "Use the company name if the ad gives it. For anything you cannot know from the ad or the CV, such as the contact person, the start date or the hours per week, write a short placeholder in square brackets, for example [Contact person].",
+  "Plain text only, no markdown, no subject line.",
+].join(" ");
+
 export function validateRequest(body) {
   if (!body || typeof body !== "object") return "Invalid request.";
   const { job, cv, missing } = body;
@@ -27,13 +38,14 @@ export function validateRequest(body) {
   if (job.length > LIMITS.job) return "The job ad is too long.";
   if (cv.length > LIMITS.cv) return "The CV is too long.";
   if (missing !== undefined && !Array.isArray(missing)) return "Invalid list of missing skills.";
+  if (body.kind !== undefined && !KINDS.includes(body.kind)) return "Unknown request type.";
   return null;
 }
 
-export function buildMessages(job, cv, missing = []) {
+export function buildMessages(job, cv, missing = [], kind = "bullets") {
   const gaps = cleanList(missing);
   return [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: kind === "letter" ? LETTER_PROMPT : SYSTEM_PROMPT },
     {
       role: "user",
       content: `Job ad:\n${job.trim()}\n\nCV:\n${cv.trim()}\n\nMissing skills: ${gaps.length ? gaps.join(", ") : "none"}`,
@@ -65,4 +77,17 @@ export function parseAnswer(raw, cv) {
       : null;
   if (!bullets.length && !gap) return null;
   return { bullets, gap };
+}
+
+export function cleanLetter(raw) {
+  return raw
+    .replace(/^```[a-z]*\s*/i, "")
+    .replace(/```\s*$/, "")
+    .replace(/\*\*/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function countPlaceholders(text) {
+  return (text.match(/\[[^\]\n]{1,60}\]/g) ?? []).length;
 }

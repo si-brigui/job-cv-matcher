@@ -1,34 +1,49 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { matchJob, verdict } from "./match/match";
 import { suggestions } from "./match/suggest";
-import { llmAvailable, rewriteWithLlm } from "./match/llm";
-import { LIMITS } from "./match/prompt";
+import { llmAvailable, rewriteWithLlm, writeLetter } from "./match/llm";
+import { LIMITS, countPlaceholders } from "./match/prompt";
+import { downloadPdf, downloadTxt } from "./match/letter";
 import { SAMPLE_JOBS, SAMPLE_CV } from "./samples";
+import { STRINGS, initialLang, saveLang } from "./i18n";
 import "./App.css";
 
-const KIND_LABEL = { must: "Must have", task: "Daily work", other: "Mentioned", nice: "Nice to have" };
-const STATUS_LABEL = { match: "In your CV", related: "Related", missing: "Missing" };
 const MAX_FILE_MB = 10;
+const LETTER_MIN_SCORE = 50;
 
-async function readCvFile(file) {
-  if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(`${file.name} is larger than ${MAX_FILE_MB} MB.`);
+const FILE_ERRORS = {
+  en: {
+    tooLarge: (n) => `${n} is larger than ${MAX_FILE_MB} MB.`,
+    scanned: (n) => `${n} has no selectable text. It is probably a scanned PDF.`,
+    type: "Only PDF, TXT and MD files are supported.",
+  },
+  de: {
+    tooLarge: (n) => `${n} ist größer als ${MAX_FILE_MB} MB.`,
+    scanned: (n) => `${n} enthält keinen markierbaren Text. Vermutlich ist es ein gescanntes PDF.`,
+    type: "Nur PDF-, TXT- und MD-Dateien werden unterstützt.",
+  },
+};
+
+async function readCvFile(file, lang) {
+  const e = FILE_ERRORS[lang];
+  if (file.size > MAX_FILE_MB * 1024 * 1024) throw new Error(e.tooLarge(file.name));
   const lower = file.name.toLowerCase();
   if (lower.endsWith(".pdf")) {
     const { readPdf } = await import("./match/pdf");
     const pages = await readPdf(file);
     const text = pages.map((p) => p.text).join("\n");
-    if (text.trim().length < 50) throw new Error(`${file.name} has no selectable text. It is probably a scanned PDF.`);
+    if (text.trim().length < 50) throw new Error(e.scanned(file.name));
     return text;
   }
   if (lower.endsWith(".txt") || lower.endsWith(".md")) return file.text();
-  throw new Error("Only PDF, TXT and MD files are supported.");
+  throw new Error(e.type);
 }
 
-function Medallion({ score, tone }) {
+function Medallion({ score, tone, t }) {
   const r = 70;
   const c = 2 * Math.PI * r;
   return (
-    <div className={`medal medal--${tone}`} role="img" aria-label={`Match score ${score} percent`}>
+    <div className={`medal medal--${tone}`} role="img" aria-label={t.scoreLabel(score)}>
       <svg viewBox="0 0 180 180" aria-hidden="true">
         <circle cx="90" cy="90" r="86" className="medal__halo" />
         <circle cx="90" cy="90" r={r} className="medal__track" />
@@ -44,13 +59,13 @@ function Medallion({ score, tone }) {
       </svg>
       <div className="medal__face">
         <span className="medal__score">{score}</span>
-        <span className="medal__unit">% match</span>
+        <span className="medal__unit">{t.matchUnit}</span>
       </div>
     </div>
   );
 }
 
-function CopyButton({ text }) {
+function CopyButton({ text, t }) {
   const [done, setDone] = useState(false);
   const copy = async () => {
     try {
@@ -63,12 +78,12 @@ function CopyButton({ text }) {
   };
   return (
     <button type="button" className="copy" onClick={copy}>
-      {done ? "Copied" : "Copy"}
+      {done ? t.copied : t.copy}
     </button>
   );
 }
 
-function Rewrite({ data }) {
+function Rewrite({ data, t }) {
   if (!data.bullets) {
     return (
       <div className="rewrite">
@@ -84,16 +99,20 @@ function Rewrite({ data }) {
             <li key={i} className="bullet">
               <div className="bullet__row">
                 <p className="bullet__text">{b.text}</p>
-                <CopyButton text={b.text} />
+                <CopyButton text={b.text} t={t} />
               </div>
-              <p className="bullet__src">From your CV: “{b.source}”</p>
+              <p className="bullet__src">
+                {t.fromCv}: “{b.source}”
+              </p>
             </li>
           ))}
         </ul>
       )}
       {data.gap && (
         <div className="gap">
-          <p className="gap__title">Biggest gap: {data.gap.skill}</p>
+          <p className="gap__title">
+            {t.gap}: {data.gap.skill}
+          </p>
           <p className="gap__action">{data.gap.action}</p>
         </div>
       )}
@@ -101,9 +120,34 @@ function Rewrite({ data }) {
   );
 }
 
+function Letter({ data, onChange, t }) {
+  const left = countPlaceholders(data.letter);
+  return (
+    <div className="letter">
+      <textarea
+        className="letter__text"
+        value={data.letter}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={t.letterTitle}
+        spellCheck="true"
+      />
+      {left > 0 && <p className="letter__left">{t.placeholdersLeft(left)}</p>}
+      <div className="letter__actions">
+        <CopyButton text={data.letter} t={t} />
+        <button type="button" className="copy" onClick={() => downloadTxt(data.letter)}>
+          {t.downloadTxt}
+        </button>
+        <button type="button" className="copy" onClick={() => downloadPdf(data.letter)}>
+          {t.downloadPdf}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const MARK = { match: "✓", related: "≈", missing: "✕" };
 
-function RequirementRow({ item }) {
+function RequirementRow({ item, t }) {
   return (
     <li className={`req req--${item.status}`}>
       <span className="req__mark" aria-hidden="true">
@@ -113,11 +157,11 @@ function RequirementRow({ item }) {
         <div className="req__head">
           <span className="req__name">{item.name}</span>
           <span className="req__status">
-            {item.status === "related" ? `Related: ${item.via.name}` : STATUS_LABEL[item.status]}
+            {item.status === "related" ? t.relatedTo(item.via.name) : t.status[item.status]}
           </span>
         </div>
         <p className="req__line">
-          <span className="req__src">Ad</span>
+          <span className="req__src">{t.ad}</span>
           {item.line}
         </p>
         {item.evidence && (
@@ -132,32 +176,48 @@ function RequirementRow({ item }) {
 }
 
 export default function App() {
+  const [lang, setLang] = useState(initialLang);
+  const t = STRINGS[lang];
   const [jobId, setJobId] = useState(SAMPLE_JOBS[0].id);
   const [lastSample, setLastSample] = useState(SAMPLE_JOBS[0].id);
   const [job, setJob] = useState(SAMPLE_JOBS[0].text);
   const [cv, setCv] = useState(SAMPLE_CV.text);
-  const [cvName, setCvName] = useState(SAMPLE_CV.title);
+  const [cvName, setCvName] = useState("sample");
   const [fileError, setFileError] = useState("");
   const [reading, setReading] = useState(false);
   const [llmOn, setLlmOn] = useState(null);
   const [rewrite, setRewrite] = useState(null);
   const [rewriting, setRewriting] = useState(false);
+  const [letter, setLetter] = useState(null);
+  const [lettering, setLettering] = useState(false);
   const fileInput = useRef(null);
 
   useEffect(() => {
     llmAvailable().then(setLlmOn);
   }, []);
 
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    saveLang(lang);
+  }, [lang]);
+
   const deferredJob = useDeferredValue(job);
   const deferredCv = useDeferredValue(cv);
   const result = useMemo(() => matchJob(deferredJob, deferredCv), [deferredJob, deferredCv]);
-  const tips = useMemo(() => suggestions(result), [result]);
+  const tips = useMemo(() => suggestions(result, 6, lang), [result, lang]);
   const v = verdict(result.score);
   const empty = result.items.length === 0;
+  const missing = result.items.filter((i) => i.status === "missing").map((i) => i.name);
+  const cvLabel = cvName === "sample" ? t.sampleCvName : cvName === "edited" ? t.edited : cvName;
 
   const groups = ["must", "task", "other", "nice"]
     .map((kind) => ({ kind, items: result.items.filter((i) => i.kind === kind) }))
     .filter((g) => g.items.length > 0);
+
+  const resetAi = () => {
+    setRewrite(null);
+    setLetter(null);
+  };
 
   const pickJob = (id) => {
     if (id === jobId) return;
@@ -171,7 +231,7 @@ export default function App() {
       setJob("");
       requestAnimationFrame(() => document.getElementById("job")?.focus());
     }
-    setRewrite(null);
+    resetAi();
   };
 
   const onFile = async (file) => {
@@ -179,9 +239,9 @@ export default function App() {
     setReading(true);
     setFileError("");
     try {
-      setCv(await readCvFile(file));
+      setCv(await readCvFile(file, lang));
       setCvName(file.name);
-      setRewrite(null);
+      resetAi();
     } catch (e) {
       setFileError(e.message);
     } finally {
@@ -193,7 +253,6 @@ export default function App() {
   const runRewrite = async () => {
     setRewriting(true);
     try {
-      const missing = result.items.filter((i) => i.status === "missing").map((i) => i.name);
       setRewrite({ ok: true, ...(await rewriteWithLlm(job.slice(0, LIMITS.job), cv.slice(0, LIMITS.cv), missing)) });
     } catch (e) {
       setRewrite({ ok: false, error: e.message });
@@ -202,20 +261,44 @@ export default function App() {
     }
   };
 
+  const runLetter = async () => {
+    setLettering(true);
+    try {
+      setLetter({ ok: true, ...(await writeLetter(job.slice(0, LIMITS.job), cv.slice(0, LIMITS.cv), missing)) });
+    } catch (e) {
+      setLetter({ ok: false, error: e.message });
+    } finally {
+      setLettering(false);
+    }
+  };
+
   return (
     <div className="app">
       <header className="hero">
         <div className="wrap hero__inner">
           <div className="hero__text">
-            <h1>Job ↔ CV Matcher</h1>
-            <p>
-              Paste a job ad and your CV. The matcher finds the skills the ad asks for, checks which ones your CV
-              shows, and explains every result with the line it came from. Everything runs in your browser.
-            </p>
+            <h1>{t.title}</h1>
+            <p>{t.intro}</p>
           </div>
-          <a className="hero__link" href="https://github.com/si-brigui/job-cv-matcher" target="_blank" rel="noreferrer">
-            Source on GitHub
-          </a>
+          <div className="hero__side">
+            <div className="lang" role="radiogroup" aria-label={t.language}>
+              {["en", "de"].map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  role="radio"
+                  aria-checked={lang === l}
+                  className={lang === l ? "is-on" : ""}
+                  onClick={() => setLang(l)}
+                >
+                  {l.toUpperCase()}
+                </button>
+              ))}
+            </div>
+            <a className="hero__link" href="https://github.com/si-brigui/job-cv-matcher" target="_blank" rel="noreferrer">
+              {t.source}
+            </a>
+          </div>
         </div>
       </header>
 
@@ -224,8 +307,8 @@ export default function App() {
           <div className="sheet">
             <span className="clip" aria-hidden="true" />
             <div className="sheet__head">
-              <label htmlFor="job">Job ad</label>
-              <div className="switch" role="radiogroup" aria-label="Job ad source">
+              <label htmlFor="job">{t.jobAd}</label>
+              <div className="switch" role="radiogroup" aria-label={t.jobSource}>
                 <button
                   type="button"
                   role="radio"
@@ -233,7 +316,7 @@ export default function App() {
                   className={jobId === "own" ? "is-on" : ""}
                   onClick={() => pickJob("own")}
                 >
-                  My own ad
+                  {t.ownAd}
                 </button>
                 <button
                   type="button"
@@ -242,7 +325,7 @@ export default function App() {
                   className={jobId !== "own" ? "is-on" : ""}
                   onClick={() => pickJob(lastSample)}
                 >
-                  Try an example
+                  {t.tryExample}
                 </button>
               </div>
             </div>
@@ -268,7 +351,7 @@ export default function App() {
                 setJob(e.target.value);
                 setJobId("own");
               }}
-              placeholder="Paste the full job ad here, including the tasks and the requirements."
+              placeholder={t.jobPlaceholder}
               spellCheck="false"
             />
           </div>
@@ -277,22 +360,23 @@ export default function App() {
             <span className="clip" aria-hidden="true" />
             <div className="sheet__head">
               <label htmlFor="cv">
-                CV <span className="muted">{cvName}</span>
+                {t.cv} <span className="muted">{cvLabel}</span>
               </label>
               <div className="sheet__actions">
                 <button type="button" className="ghost" onClick={() => fileInput.current?.click()} disabled={reading}>
-                  {reading ? "Reading…" : "Upload PDF"}
+                  {reading ? t.reading : t.uploadPdf}
                 </button>
                 <button
                   type="button"
                   className="ghost"
                   onClick={() => {
                     setCv(SAMPLE_CV.text);
-                    setCvName(SAMPLE_CV.title);
+                    setCvName("sample");
                     setFileError("");
+                    resetAi();
                   }}
                 >
-                  Sample CV
+                  {t.sampleCv}
                 </button>
               </div>
               <input
@@ -310,7 +394,7 @@ export default function App() {
                 setCv(e.target.value);
                 setCvName("edited");
               }}
-              placeholder="Paste your CV as text or upload a PDF."
+              placeholder={t.cvPlaceholder}
               spellCheck="false"
             />
             {fileError && <p className="error">{fileError}</p>}
@@ -320,35 +404,33 @@ export default function App() {
 
       {empty ? (
         <section className="band">
-          <p className="wrap empty">Paste a job ad above to see how well your CV fits it.</p>
+          <p className="wrap empty">{t.empty}</p>
         </section>
       ) : (
         <>
           <section className="band">
             <div className="wrap verdict">
-              <Medallion score={result.score} tone={v.tone} />
+              <Medallion score={result.score} tone={v.tone} t={t} />
               <div className="verdict__text">
-                <h2>{v.label}</h2>
+                <h2>{t.verdict[v.tone]}</h2>
                 <p>
-                  {result.counts.mustCovered} of {result.counts.must} must-haves covered.
-                  {result.years && ` The ad asks for ${result.years.years}+ years of experience.`}
+                  {t.mustCovered(result.counts.mustCovered, result.counts.must)}
+                  {result.years && t.years(result.years.years)}
                 </p>
-                <p className="verdict__note">
-                  Must-haves count three times, daily tasks twice, nice-to-haves once. Related skills give half credit.
-                </p>
+                <p className="verdict__note">{t.weights}</p>
               </div>
               <ul className="tiles">
                 <li className="tile tile--match">
                   <strong>{result.counts.match}</strong>
-                  <span>in your CV</span>
+                  <span>{t.inCv}</span>
                 </li>
                 <li className="tile tile--related">
                   <strong>{result.counts.related}</strong>
-                  <span>related</span>
+                  <span>{t.related}</span>
                 </li>
                 <li className="tile tile--missing">
                   <strong>{result.counts.missing}</strong>
-                  <span>missing</span>
+                  <span>{t.missing}</span>
                 </li>
               </ul>
             </div>
@@ -357,15 +439,15 @@ export default function App() {
           <section className="report">
             <div className="wrap report__grid">
               <div className="reqs-col">
-                <h3>Requirements</h3>
+                <h3>{t.requirements}</h3>
                 {groups.map((g) => (
                   <div key={g.kind} className="group">
                     <h4>
-                      {KIND_LABEL[g.kind]} <span className="muted">{g.items.length}</span>
+                      {t.kind[g.kind]} <span className="muted">{g.items.length}</span>
                     </h4>
                     <ul className="reqs">
                       {g.items.map((item) => (
-                        <RequirementRow key={item.id} item={item} />
+                        <RequirementRow key={item.id} item={item} t={t} />
                       ))}
                     </ul>
                   </div>
@@ -374,14 +456,14 @@ export default function App() {
 
               <div className="side">
                 <div className="note">
-                  <h3>What to improve</h3>
+                  <h3>{t.improve}</h3>
                   {tips.length === 0 ? (
-                    <p className="muted">Nothing important is missing.</p>
+                    <p className="muted">{t.nothingMissing}</p>
                   ) : (
                     <ol className="tips">
-                      {tips.map((t, i) => (
-                        <li key={i} className={`tip tip--${t.priority}`}>
-                          {t.text}
+                      {tips.map((tip, i) => (
+                        <li key={i} className={`tip tip--${tip.priority}`}>
+                          {tip.text}
                         </li>
                       ))}
                     </ol>
@@ -390,7 +472,7 @@ export default function App() {
 
                 {result.keywords.length > 0 && (
                   <div className="note">
-                    <h3>Words the ad repeats</h3>
+                    <h3>{t.repeats}</h3>
                     <div className="chips">
                       {result.keywords.map((k) => (
                         <span key={k.term} className={`chip ${k.inCv ? "chip--ok" : "chip--miss"}`}>
@@ -398,13 +480,13 @@ export default function App() {
                         </span>
                       ))}
                     </div>
-                    <p className="muted small">Green words already appear in your CV.</p>
+                    <p className="muted small">{t.repeatsNote}</p>
                   </div>
                 )}
 
                 {result.extras.length > 0 && (
                   <div className="note">
-                    <h3>Your other skills</h3>
+                    <h3>{t.otherSkills}</h3>
                     <div className="chips">
                       {result.extras.map((s) => (
                         <span key={s.id} className="chip">
@@ -412,37 +494,57 @@ export default function App() {
                         </span>
                       ))}
                     </div>
-                    <p className="muted small">Not asked for in this ad, but worth keeping if there is space.</p>
+                    <p className="muted small">{t.otherNote}</p>
                   </div>
                 )}
 
                 <div className="note note--dark">
-                  <h3>Rewrite with an LLM</h3>
+                  <h3>{t.llmTitle}</h3>
                   {llmOn ? (
                     <>
-                      <p className="small">
-                        Sends the ad and the CV to the model and asks for three bullet points tailored to this ad. Each one
-                        shows the line of your CV it comes from.
-                      </p>
+                      <p className="small">{t.llmIntro}</p>
                       <button type="button" className="primary" onClick={runRewrite} disabled={rewriting}>
-                        {rewriting ? "Writing…" : "Suggest bullet points"}
+                        {rewriting ? t.writing : t.suggest}
                       </button>
                       {rewrite && !rewrite.ok && <p className="error">{rewrite.error}</p>}
                       {rewrite?.ok && (
                         <>
-                          <Rewrite data={rewrite} />
-                          <p className="small">Written by {rewrite.model}. Check every line before you use it.</p>
+                          <Rewrite data={rewrite} t={t} />
+                          <p className="small">{t.writtenBy(rewrite.model)}</p>
                         </>
                       )}
                     </>
                   ) : (
-                    <p className="small">
-                      {llmOn === null
-                        ? "Checking…"
-                        : "Not configured on this deployment. The matching above does not need it."}
-                    </p>
+                    <p className="small">{llmOn === null ? t.checking : t.llmOff}</p>
                   )}
                 </div>
+
+                {llmOn && (
+                  <div className="note note--dark">
+                    <h3>{t.letterTitle}</h3>
+                    {result.score < LETTER_MIN_SCORE ? (
+                      <p className="small">{t.letterLocked(result.score)}</p>
+                    ) : (
+                      <>
+                        <p className="small">{t.letterIntro}</p>
+                        <button type="button" className="primary" onClick={runLetter} disabled={lettering}>
+                          {lettering ? t.writing : t.letterButton}
+                        </button>
+                        {letter && !letter.ok && <p className="error">{letter.error}</p>}
+                        {letter?.ok && (
+                          <>
+                            <Letter
+                              data={letter}
+                              onChange={(text) => setLetter({ ...letter, letter: text })}
+                              t={t}
+                            />
+                            <p className="small">{t.writtenBy(letter.model)}</p>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </section>
@@ -450,9 +552,7 @@ export default function App() {
       )}
 
       <footer className="foot">
-        <p className="wrap">
-          Sample job ads and the sample CV are fictional. Your CV is only sent anywhere if you press the LLM button.
-        </p>
+        <p className="wrap">{t.footer}</p>
       </footer>
     </div>
   );

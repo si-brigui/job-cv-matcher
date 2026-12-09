@@ -4,7 +4,7 @@ import { jobRequirements, classifyLines } from "./requirements";
 import { matchJob, verdict } from "./match";
 import { keywordGaps } from "./keywords";
 import { suggestions } from "./suggest";
-import { validateRequest, buildMessages, parseAnswer, LIMITS } from "./prompt";
+import { validateRequest, buildMessages, parseAnswer, cleanLetter, countPlaceholders, LIMITS } from "./prompt";
 import { handle, rateLimited, providerConfig, monthlyLimit, memoryUsage, reserveMonthly } from "../../netlify/functions/llm.mjs";
 import { SAMPLE_JOBS, SAMPLE_CV } from "../samples";
 
@@ -174,6 +174,22 @@ describe("LLM request", () => {
     expect(user.content).toContain(cv);
   });
 
+  it("builds a cover letter request that only uses CV facts", () => {
+    expect(validateRequest({ job, cv, kind: "letter" })).toBeNull();
+    expect(validateRequest({ job, cv, kind: "poem" })).toMatch(/Unknown/);
+    const [system] = buildMessages(job, cv, [], "letter");
+    expect(system.content).toMatch(/cover letter/);
+    expect(system.content).toMatch(/Never invent/);
+    expect(system.content).toMatch(/square brackets/);
+  });
+
+  it("cleans the letter and counts placeholders", () => {
+    const raw = "```\nDear [Contact person],\n\n\n\nI am **very** keen.\nStart: [Start date]\n```";
+    const letter = cleanLetter(raw);
+    expect(letter).toBe("Dear [Contact person],\n\nI am very keen.\nStart: [Start date]");
+    expect(countPlaceholders(letter)).toBe(2);
+  });
+
   it("passes the missing skills to the model", () => {
     const [, user] = buildMessages(job, cv, ["PyTorch", "Docker"]);
     expect(user.content).toContain("Missing skills: PyTorch, Docker");
@@ -304,5 +320,12 @@ describe("LLM budget and provider", () => {
     const res = await handle(validPost(), { env: { LLM_API_KEY: "k" }, fetchImpl, usage: memoryUsage(), ip: "credits" });
     expect(res.status).toBe(503);
     expect((await res.json()).error).toMatch(/budget/);
+  });
+});
+
+describe("languages", () => {
+  it("writes suggestions in German", () => {
+    const r = matchJob("Your profile\n- Kubernetes", "Python");
+    expect(suggestions(r, 6, "de")[0].text).toMatch(/wird vorausgesetzt/);
   });
 });
