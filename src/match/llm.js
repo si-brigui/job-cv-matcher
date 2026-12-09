@@ -11,11 +11,11 @@ export async function llmAvailable() {
   }
 }
 
-export async function rewriteWithLlm(job, cv) {
+export async function rewriteWithLlm(job, cv, missing = []) {
   const res = await fetch(ENDPOINT, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ job, cv }),
+    body: JSON.stringify({ job, cv, missing }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "The LLM is not available right now.");

@@ -50,6 +50,57 @@ function Medallion({ score, tone }) {
   );
 }
 
+function CopyButton({ text }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setDone(true);
+      setTimeout(() => setDone(false), 1500);
+    } catch {
+      setDone(false);
+    }
+  };
+  return (
+    <button type="button" className="copy" onClick={copy}>
+      {done ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+function Rewrite({ data }) {
+  if (!data.bullets) {
+    return (
+      <div className="rewrite">
+        <pre>{data.answer}</pre>
+      </div>
+    );
+  }
+  return (
+    <div className="rewrite">
+      {data.bullets.length > 0 && (
+        <ul className="bullets">
+          {data.bullets.map((b, i) => (
+            <li key={i} className="bullet">
+              <div className="bullet__row">
+                <p className="bullet__text">{b.text}</p>
+                <CopyButton text={b.text} />
+              </div>
+              <p className="bullet__src">From your CV: “{b.source}”</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {data.gap && (
+        <div className="gap">
+          <p className="gap__title">Biggest gap: {data.gap.skill}</p>
+          <p className="gap__action">{data.gap.action}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const MARK = { match: "✓", related: "≈", missing: "✕" };
 
 function RequirementRow({ item }) {
@@ -142,7 +193,8 @@ export default function App() {
   const runRewrite = async () => {
     setRewriting(true);
     try {
-      setRewrite({ ok: true, ...(await rewriteWithLlm(job.slice(0, LIMITS.job), cv.slice(0, LIMITS.cv))) });
+      const missing = result.items.filter((i) => i.status === "missing").map((i) => i.name);
+      setRewrite({ ok: true, ...(await rewriteWithLlm(job.slice(0, LIMITS.job), cv.slice(0, LIMITS.cv), missing)) });
     } catch (e) {
       setRewrite({ ok: false, error: e.message });
     } finally {
@@ -369,18 +421,18 @@ export default function App() {
                   {llmOn ? (
                     <>
                       <p className="small">
-                        Sends the ad and the CV to the model and asks for three tailored bullet points. The model is
-                        told to use only facts from your CV.
+                        Sends the ad and the CV to the model and asks for three bullet points tailored to this ad. Each one
+                        shows the line of your CV it comes from.
                       </p>
                       <button type="button" className="primary" onClick={runRewrite} disabled={rewriting}>
                         {rewriting ? "Writing…" : "Suggest bullet points"}
                       </button>
                       {rewrite && !rewrite.ok && <p className="error">{rewrite.error}</p>}
                       {rewrite?.ok && (
-                        <div className="rewrite">
-                          <pre>{rewrite.answer}</pre>
+                        <>
+                          <Rewrite data={rewrite} />
                           <p className="small">Written by {rewrite.model}. Check every line before you use it.</p>
-                        </div>
+                        </>
                       )}
                     </>
                   ) : (

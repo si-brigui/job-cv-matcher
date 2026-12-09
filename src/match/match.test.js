@@ -4,7 +4,7 @@ import { jobRequirements, classifyLines } from "./requirements";
 import { matchJob, verdict } from "./match";
 import { keywordGaps } from "./keywords";
 import { suggestions } from "./suggest";
-import { validateRequest, buildMessages, LIMITS } from "./prompt";
+import { validateRequest, buildMessages, parseAnswer, LIMITS } from "./prompt";
 import { handle, rateLimited, providerConfig, monthlyLimit, memoryUsage, reserveMonthly } from "../../netlify/functions/llm.mjs";
 import { SAMPLE_JOBS, SAMPLE_CV } from "../samples";
 
@@ -158,7 +158,7 @@ describe("keywords and suggestions", () => {
 
 describe("LLM request", () => {
   const job = "Working student machine learning, Python and PyTorch required, team of six people.";
-  const cv = "Student with Python projects, a particle filter and a path planner in JavaScript.";
+  const cv = "Student with Python projects, a weather dashboard and a recipe app in JavaScript.";
 
   it("validates inputs and limits", () => {
     expect(validateRequest({ job, cv })).toBeNull();
@@ -172,6 +172,22 @@ describe("LLM request", () => {
     expect(system.content).toMatch(/Never invent/);
     expect(user.content).toContain(job);
     expect(user.content).toContain(cv);
+  });
+
+  it("passes the missing skills to the model", () => {
+    const [, user] = buildMessages(job, cv, ["PyTorch", "Docker"]);
+    expect(user.content).toContain("Missing skills: PyTorch, Docker");
+  });
+
+  it("keeps only bullets whose source is in the CV", () => {
+    const raw = `Here you go: {"bullets":[
+      {"text":"Built a weather dashboard","source":"a weather dashboard"},
+      {"text":"Led a team of ten","source":"Managed ten engineers"}],
+      "gap":{"skill":"PyTorch","action":"Train one small model."}}`;
+    const out = parseAnswer(raw, cv);
+    expect(out.bullets).toEqual([{ text: "Built a weather dashboard", source: "a weather dashboard" }]);
+    expect(out.gap.skill).toBe("PyTorch");
+    expect(parseAnswer("no json here", cv)).toBeNull();
   });
 
   it("reports whether a key is configured", async () => {
@@ -190,7 +206,7 @@ describe("LLM request", () => {
     const req = new Request("http://x/", { method: "POST", body: JSON.stringify({ job, cv }) });
     const res = await handle(req, { env: { GROQ_API_KEY: "k" }, fetchImpl, ip: "test-1" });
     expect(await res.json()).toEqual({ answer: "- Built X", model: "m" });
-    expect(sent.max_tokens).toBeLessThanOrEqual(400);
+    expect(sent.max_tokens).toBeLessThanOrEqual(600);
   });
 
   it("rejects bad requests without calling the API", async () => {
@@ -215,7 +231,7 @@ const validPost = () =>
     method: "POST",
     body: JSON.stringify({
       job: "Working student machine learning, Python and PyTorch required, team of six people.",
-      cv: "Student with Python projects, a particle filter and a path planner in JavaScript.",
+      cv: "Student with Python projects, a weather dashboard and a recipe app in JavaScript.",
     }),
   });
 
@@ -280,7 +296,7 @@ describe("LLM budget and provider", () => {
     await handle(validPost(), { env, fetchImpl, usage: memoryUsage(), ip: "provider" });
     expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(sent.model).toBe("some/model");
-    expect(sent.max_tokens).toBe(400);
+    expect(sent.max_tokens).toBe(600);
   });
 
   it("reports used-up credits without exposing provider errors", async () => {

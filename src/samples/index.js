@@ -59,28 +59,28 @@ Wir bieten
 export const SAMPLE_CV = {
   id: "sample-cv",
   title: "Sample CV (fictional)",
-  text: `Alex Example
-Computer Science (M.Sc.) student, fictional sample CV
+  text: `Jana Beispiel
+Data Science (M.Sc.) student, fictional sample CV
 
 Education
-- M.Sc. Computer Science, focus on AI and robotics, since 2025
-- B.Sc. Computer Science, 2025, thesis on human-robot interaction with a user study
-
-Projects
-- Built a search app over PDF documents with BM25 ranking and an LLM answer step with citations, written in JavaScript and React
-- Implemented path planning algorithms (A*, Dijkstra) with an interactive visualizer and unit tests
-- Particle filter localization for a simulated robot
-- University software project in a team of five with Scrum, Git and code reviews
+- M.Sc. Data Science, since 2025
+- B.Sc. Business Informatics, 2024, thesis on forecasting energy demand with time series models
 
 Experience
-- Tutor for algorithms and data structures, explained exercises to groups of 20 students
-- Data analysis in Python with pandas and matplotlib for a student research project
+- Working student at a logistics company: SQL reports and Power BI dashboards for delivery times
+- Student assistant at the statistics chair, prepared exercises and graded homework
+
+Projects
+- Predicted bike-sharing demand with scikit-learn and pandas, compared three models with cross-validation
+- FAQ chatbot for a student club using an LLM API in Python with FastAPI
+- Small web app with JavaScript and React to track study groups, team of four with Scrum and Git
 
 Skills
-- Python, Java, JavaScript, C++, SQL
-- Git, Linux, LaTeX, Jupyter
-- Machine learning basics, statistics
+- Python, SQL, JavaScript, R
+- pandas, scikit-learn, matplotlib, Power BI
+- Git, Linux, Jupyter
+- Statistics, machine learning basics
 
 Languages
-- German (C1), English (C1), French (B2), Arabic (native)`,
+- German (native), English (C1), Spanish (B1)`,
 };
