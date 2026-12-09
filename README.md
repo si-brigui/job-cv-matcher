@@ -7,7 +7,9 @@ Every result is explainable: for each skill you see the line in the ad that asks
 The matching runs entirely in the browser. An LLM is optional and only used for tailored CV bullet points and a cover letter draft.
 The interface is available in English and German.
 
-![English job ad compared with the sample CV](docs/match-en.jpg)
+![Job ad and CV side by side](docs/01-overview.jpg)
+
+![Score with covered, related and missing skills](docs/02-score.jpg)
 
 ## What it does
 
@@ -31,7 +33,25 @@ The interface is available in English and German.
 - **English and German interface**, including the suggestions. The choice is remembered in the browser.
 - Inputs are size-limited, answers are capped at 600 tokens (900 for letters), and each IP can make 20 requests per hour.
 
-![German job ad](docs/match-de.jpg)
+## Screenshots
+
+| Requirements with evidence | Prioritised suggestions |
+| --- | --- |
+| ![Requirements with the ad line and the CV line](docs/03-requirements.jpg) | ![Suggestions](docs/04-suggestions.jpg) |
+
+| LLM bullet points with their CV source | Cover letter locked below 50% |
+| --- | --- |
+| ![LLM bullet points](docs/05-llm-bullets.jpg) | ![Cover letter locked](docs/08-letter-locked.jpg) |
+
+Cover letter editor with live preview:
+
+![Cover letter editor](docs/06-cover-letter.jpg)
+
+| PDF export | German interface | Mobile |
+| --- | --- | --- |
+| ![Cover letter PDF](docs/09-letter-pdf.jpg) | ![German interface](docs/07-german.jpg) | ![Mobile](docs/10-mobile.jpg) |
+
+The sample job ads, the sample CV and the LLM answers in these screenshots are fictional examples.
 
 ## Run locally
 
