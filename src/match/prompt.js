@@ -20,6 +20,23 @@ function cleanList(list) {
     .map((s) => s.trim().slice(0, LIMITS.skill));
 }
 
+const GERMAN_WORDS = ["und", "der", "die", "das", "mit", "für", "wir", "du", "sie", "deine", "ihre", "eine", "von", "bei", "sehr"];
+const ENGLISH_WORDS = ["and", "the", "with", "for", "we", "you", "your", "our", "of", "at", "in", "to", "a"];
+
+export function adLanguage(text, fallback = "en") {
+  const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const count = (list) => words.filter((w) => list.includes(w)).length;
+  const de = count(GERMAN_WORDS);
+  const en = count(ENGLISH_WORDS);
+  if (de === en) return fallback;
+  return de > en ? "de" : "en";
+}
+
+const LETTER_STYLE = {
+  en: "Write the whole letter in English. Greeting: 'Dear Hiring Team,' unless the ad names a contact person. Closing: 'Kind regards'. Subject: 'Application as <position>'.",
+  de: "Schreibe den ganzen Brief auf Deutsch. Anrede: 'Sehr geehrte Damen und Herren,' außer die Anzeige nennt eine Ansprechperson. Grußformel: 'Mit freundlichen Grüßen'. Betreff: 'Bewerbung als <Stelle>'.",
+};
+
 export const BANNED_PHRASES = [
   "excited",
   "passion",
@@ -41,17 +58,17 @@ export const BANNED_PHRASES = [
 ];
 
 const LETTER_EXAMPLE = [
-  "Example of the tone and level of detail, for a different candidate and job. Do not copy its facts:",
-  "Paragraph one: I am applying for the working student position in data engineering at Example GmbH. In my B.Sc. in Business Informatics I wrote my thesis on forecasting energy demand, and I would like to bring that experience with time series into your team.",
-  "Paragraph two: You are looking for someone who builds data pipelines and reports. As a working student at a logistics company I write SQL reports and Power BI dashboards on delivery times every week. In a university project I predicted bike-sharing demand with scikit-learn and compared three models with cross-validation.",
-  "Paragraph three: I can start on [start date] and work [hours per week] hours per week. I would be glad to tell you more in a conversation.",
+  "Here is the tone and level of detail to aim for. It belongs to an unrelated candidate, a mechanical engineering student applying for a test engineering job, so never reuse any of its facts:",
+  "'I am applying for the working student position in test engineering at Sample Motors. In my bachelor's thesis I built a test bench for small electric motors, which is close to the validation work you describe.",
+  "You are looking for someone who plans tests and evaluates measurement data. In the university racing team I planned and ran brake tests for two seasons. For my thesis I wrote MATLAB scripts that evaluate the test bench data automatically.",
+  "I can start on [start date] and work [hours per week] hours per week. I would be glad to tell you more in a conversation.'",
 ].join(" ");
 
 export const LETTER_PROMPT = [
   "You write the cover letter of a candidate applying to one job ad.",
   "Use only facts that appear in the CV. Every claim about the candidate must be backed by a specific line of the CV and must not say more than that line says. Never invent experience, tools, numbers, grades, motives or employers.",
   "Never claim a skill from the list of missing skills.",
-  "Write in the language of the job ad. Sound like a capable student writing to a real person: direct, specific and calm.",
+  "Sound like a capable student writing to a real person: direct, specific and calm.",
   `Never use these words or phrases: ${BANNED_PHRASES.join(", ")}.`,
   "Body: three paragraphs, 150 to 220 words in total.",
   "Paragraph one names the role and the company, and gives one concrete fact from the CV that makes the candidate relevant.",
@@ -59,9 +76,7 @@ export const LETTER_PROMPT = [
   "Paragraph three gives availability and invites a conversation. If the start date or hours are unknown, write [start date] or [hours per week].",
   LETTER_EXAMPLE,
   "Copy the candidate's name, email, phone, city and LinkedIn from the CV only if they appear there, otherwise leave them empty.",
-  "Copy the company name and address from the ad if they appear there, otherwise leave them empty. The contact person is usually unknown: then leave it empty and greet with 'Dear Hiring Team,' in English or 'Sehr geehrte Damen und Herren,' in German.",
-  "Close with 'Kind regards' in English or 'Mit freundlichen Grüßen' in German.",
-  "The subject names the position, for example 'Application as Working Student Machine Learning' or 'Bewerbung als Werkstudent KI'.",
+  "Copy the company name and address from the ad if they appear there, otherwise leave them empty. The contact person is usually unknown: then leave it empty.",
   'Answer with JSON only, in this shape: {"sender":{"name":"","title":"","email":"","phone":"","city":"","linkedin":""},"recipient":{"contact":"","company":"","address":""},"subject":"","greeting":"","paragraphs":["","",""],"closing":""}',
 ].join(" ");
 
@@ -96,7 +111,10 @@ export function validateRequest(body) {
 export function buildMessages(job, cv, missing = [], kind = "bullets") {
   const gaps = cleanList(missing);
   return [
-    { role: "system", content: kind === "letter" ? LETTER_PROMPT : SYSTEM_PROMPT },
+    {
+      role: "system",
+      content: kind === "letter" ? `${LETTER_PROMPT} ${LETTER_STYLE[adLanguage(job)]}` : SYSTEM_PROMPT,
+    },
     {
       role: "user",
       content: `Job ad:\n${job.trim()}\n\nCV:\n${cv.trim()}\n\nMissing skills: ${gaps.length ? gaps.join(", ") : "none"}`,

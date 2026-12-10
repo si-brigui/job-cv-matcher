@@ -182,6 +182,10 @@ describe("LLM request", () => {
     expect(system.content).toMatch(/cover letter/);
     expect(system.content).toMatch(/Never invent/);
     expect(system.content).toMatch(/Never use these words or phrases/);
+    const [de] = buildMessages(SAMPLE_JOBS.find((j) => j.id === "ki-werkstudent").text, cv, [], "letter");
+    expect(de.content).toMatch(/Sehr geehrte Damen und Herren/);
+    expect(system.content).toMatch(/Dear Hiring Team/);
+    expect(system.content).not.toMatch(/Sehr geehrte/);
   });
 
   it("parses the letter and keeps only contact data found in the sources", () => {
