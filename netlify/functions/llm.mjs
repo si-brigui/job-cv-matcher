@@ -1,4 +1,4 @@
-import { validateRequest, buildMessages, parseAnswer, parseLetter } from "../../src/match/prompt.js";
+import { validateRequest, buildMessages, parseAnswer, parseLetter, bannedIn, retryMessages } from "../../src/match/prompt.js";
 
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_PER_WINDOW = 20;
@@ -112,31 +112,55 @@ export async function handle(req, { env = process.env, fetchImpl = fetch, ip = "
     return json(429, { error: "The monthly AI budget of this demo is used up. It resets on the 1st." });
   }
 
-  let response;
-  try {
-    response = await fetchImpl(`${provider.url}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
-      body: JSON.stringify({
-        model: provider.model,
-        messages: buildMessages(body.job, body.cv, body.missing, body.kind),
-        temperature: body.kind === "letter" ? 0.5 : 0.3,
-        max_tokens: body.kind === "letter" ? LETTER_TOKENS : MAX_TOKENS,
-      }),
-    });
-  } catch {
-    return json(502, { error: "The LLM could not be reached." });
+  const ask = async (messages) => {
+    let response;
+    try {
+      response = await fetchImpl(`${provider.url}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${provider.key}` },
+        body: JSON.stringify({
+          model: provider.model,
+          messages,
+          temperature: body.kind === "letter" ? 0.4 : 0.3,
+          max_tokens: body.kind === "letter" ? LETTER_TOKENS : MAX_TOKENS,
+        }),
+      });
+    } catch {
+      return { error: json(502, { error: "The LLM could not be reached." }) };
+    }
+    if (!response.ok) {
+      if (response.status === 402) return { error: json(503, { error: "The AI budget of this demo is used up." }) };
+      const status = response.status === 429 ? 429 : 502;
+      return {
+        error: json(status, {
+          error: status === 429 ? "The LLM is busy right now. Please try again later." : "The LLM did not answer.",
+        }),
+      };
+    }
+    const data = await response.json();
+    const answer = data?.choices?.[0]?.message?.content?.trim();
+    if (!answer) return { error: json(502, { error: "The LLM returned an empty answer." }) };
+    return { answer, model: data.model ?? provider.model };
+  };
+
+  const messages = buildMessages(body.job, body.cv, body.missing, body.kind);
+  const first = await ask(messages);
+  if (first.error) return first.error;
+  const { answer } = first;
+
+  if (body.kind === "letter") {
+    let letter = parseLetter(answer, body.cv, body.job);
+    const banned = bannedIn(letter);
+    if (banned.length && (await reserveMonthly(store, monthlyLimit(env)))) {
+      const second = await ask(retryMessages(messages, answer, banned));
+      if (!second.error) {
+        const retried = parseLetter(second.answer, body.cv, body.job);
+        if (retried.paragraphs.length && bannedIn(retried).length < banned.length) letter = retried;
+      }
+    }
+    return json(200, { letter, model: first.model });
   }
-  if (!response.ok) {
-    if (response.status === 402) return json(503, { error: "The AI budget of this demo is used up." });
-    const status = response.status === 429 ? 429 : 502;
-    return json(status, { error: status === 429 ? "The LLM is busy right now. Please try again later." : "The LLM did not answer." });
-  }
-  const data = await response.json();
-  const answer = data?.choices?.[0]?.message?.content?.trim();
-  if (!answer) return json(502, { error: "The LLM returned an empty answer." });
-  const model = data.model ?? provider.model;
-  if (body.kind === "letter") return json(200, { letter: parseLetter(answer, body.cv, body.job), model });
+  const model = first.model;
   const parsed = parseAnswer(answer, body.cv);
   if (parsed) return json(200, { ...parsed, model });
   return json(200, { answer, model });

@@ -181,7 +181,7 @@ describe("LLM request", () => {
     const [system] = buildMessages(job, cv, [], "letter");
     expect(system.content).toMatch(/cover letter/);
     expect(system.content).toMatch(/Never invent/);
-    expect(system.content).toMatch(/Never use these phrases/);
+    expect(system.content).toMatch(/Never use these words or phrases/);
   });
 
   it("parses the letter and keeps only contact data found in the sources", () => {
@@ -236,6 +236,23 @@ describe("LLM request", () => {
     const res = await handle(req, { env: { GROQ_API_KEY: "k" }, fetchImpl, ip: "test-1" });
     expect(await res.json()).toEqual({ answer: "- Built X", model: "m" });
     expect(sent.max_tokens).toBeLessThanOrEqual(600);
+  });
+
+  it("asks once more when the letter uses banned phrases", async () => {
+    const letterJson = (text) =>
+      JSON.stringify({ greeting: "Dear Hiring Team", paragraphs: [text, "Two.", "Three."], closing: "Kind regards" });
+    const answers = [letterJson("I am excited to apply."), letterJson("I am applying for this role.")];
+    let calls = 0;
+    const fetchImpl = async () => {
+      const content = answers[calls++];
+      return new Response(JSON.stringify({ model: "m", choices: [{ message: { content } }] }));
+    };
+    const req = new Request("http://x/", { method: "POST", body: JSON.stringify({ job, cv, kind: "letter" }) });
+    const res = await handle(req, { env: { GROQ_API_KEY: "k" }, fetchImpl, usage: memoryUsage(), ip: "test-letter" });
+    const out = await res.json();
+    expect(calls).toBe(2);
+    expect(out.letter.paragraphs[0]).toBe("I am applying for this role.");
+    expect(out.letter.greeting).toBe("Dear Hiring Team,");
   });
 
   it("rejects bad requests without calling the API", async () => {

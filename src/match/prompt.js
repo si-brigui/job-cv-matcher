@@ -20,21 +20,66 @@ function cleanList(list) {
     .map((s) => s.trim().slice(0, LIMITS.skill));
 }
 
+export const BANNED_PHRASES = [
+  "excited",
+  "passion",
+  "thrilled",
+  "i am confident",
+  "resonate",
+  "align",
+  "i believe",
+  "dynamic",
+  "cutting-edge",
+  "leverage",
+  "solid foundation",
+  "strong foundation",
+  "eager",
+  "begeistert",
+  "leidenschaft",
+  "ich bin überzeugt",
+  "fundiert",
+];
+
+const LETTER_EXAMPLE = [
+  "Example of the tone and level of detail, for a different candidate and job. Do not copy its facts:",
+  "Paragraph one: I am applying for the working student position in data engineering at Example GmbH. In my B.Sc. in Business Informatics I wrote my thesis on forecasting energy demand, and I would like to bring that experience with time series into your team.",
+  "Paragraph two: You are looking for someone who builds data pipelines and reports. As a working student at a logistics company I write SQL reports and Power BI dashboards on delivery times every week. In a university project I predicted bike-sharing demand with scikit-learn and compared three models with cross-validation.",
+  "Paragraph three: I can start on [start date] and work [hours per week] hours per week. I would be glad to tell you more in a conversation.",
+].join(" ");
+
 export const LETTER_PROMPT = [
   "You write the cover letter of a candidate applying to one job ad.",
-  "Use only facts that appear in the CV. Never invent experience, tools, numbers, grades, motives or employers.",
+  "Use only facts that appear in the CV. Every claim about the candidate must be backed by a specific line of the CV and must not say more than that line says. Never invent experience, tools, numbers, grades, motives or employers.",
   "Never claim a skill from the list of missing skills.",
   "Write in the language of the job ad. Sound like a capable student writing to a real person: direct, specific and calm.",
-  "Never use these phrases or close variants: excited, passion, passionate, thrilled, I am confident, resonates, aligns with, I believe, dynamic, cutting-edge, leverage.",
-  "Body: three paragraphs, 170 to 230 words in total.",
-  "Paragraph one names the role and the company and says in one or two sentences why this candidate fits, using a fact from the CV.",
-  "Paragraph two links two or three tasks or requirements of the ad to concrete facts from the CV, with project names, tools and results the CV states.",
+  `Never use these words or phrases: ${BANNED_PHRASES.join(", ")}.`,
+  "Body: three paragraphs, 150 to 220 words in total.",
+  "Paragraph one names the role and the company, and gives one concrete fact from the CV that makes the candidate relevant.",
+  "Paragraph two takes two or three tasks or requirements from the ad and answers each with a project or job from the CV, naming it and the tools it used.",
   "Paragraph three gives availability and invites a conversation. If the start date or hours are unknown, write [start date] or [hours per week].",
+  LETTER_EXAMPLE,
   "Copy the candidate's name, email, phone, city and LinkedIn from the CV only if they appear there, otherwise leave them empty.",
-  "Copy the company name and address from the ad if they appear there, otherwise leave them empty. The contact person is usually unknown: then leave it empty and use the formal greeting for an unknown reader in that language.",
+  "Copy the company name and address from the ad if they appear there, otherwise leave them empty. The contact person is usually unknown: then leave it empty and greet with 'Dear Hiring Team,' in English or 'Sehr geehrte Damen und Herren,' in German.",
+  "Close with 'Kind regards' in English or 'Mit freundlichen Grüßen' in German.",
   "The subject names the position, for example 'Application as Working Student Machine Learning' or 'Bewerbung als Werkstudent KI'.",
   'Answer with JSON only, in this shape: {"sender":{"name":"","title":"","email":"","phone":"","city":"","linkedin":""},"recipient":{"contact":"","company":"","address":""},"subject":"","greeting":"","paragraphs":["","",""],"closing":""}',
 ].join(" ");
+
+export function bannedIn(letter) {
+  const text = [letter.greeting, ...(letter.paragraphs ?? [])].join(" ").toLowerCase();
+  return BANNED_PHRASES.filter((p) => text.includes(p));
+}
+
+export function retryMessages(messages, answer, banned) {
+  return [
+    ...messages,
+    { role: "assistant", content: answer },
+    {
+      role: "user",
+      content: `Rewrite the letter without these words: ${banned.join(", ")}. Keep every fact tied to a line of the CV. Same JSON shape.`,
+    },
+  ];
+}
 
 export function validateRequest(body) {
   if (!body || typeof body !== "object") return "Invalid request.";
@@ -126,7 +171,7 @@ export function parseLetter(raw, cv, job) {
       address: inCv(str(r.address, 200), job),
     },
     subject: str(data.subject, 160),
-    greeting: str(data.greeting, 120),
+    greeting: str(data.greeting, 120).replace(/[^,!]$/, (c) => `${c},`),
     paragraphs: data.paragraphs.map((p) => str(p, 1500)).filter(Boolean).slice(0, 4),
     closing: str(data.closing, 80),
   };
